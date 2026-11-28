@@ -20,7 +20,7 @@ endif()
 
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../sdlemu" sdlemu)
 
-file(GLOB MAC_SOURCES "${ESP32MAC2_DIR}/components/mac2/*.c")
+file(GLOB MAC_SOURCES CONFIGURE_DEPENDS "${ESP32MAC2_DIR}/components/mac2/*.c")
 add_executable(sdlmac2
     src/main.c
     src/settings.c
