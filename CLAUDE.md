@@ -28,7 +28,9 @@ Keep `src/main.c` in step with esp32mac2's `main/main.c`.
 
 Console: the runtime's (`h`) and esp32mac2's: `k <hex>`, `K <hex> 0|1`,
 `m <dx> <dy> <btn>`, `P <x> <y> <btn>` the pointer at a screen position,
-`R <model> <MB> [m]`, `n` the programmer's interrupt switch.
+`R <model> <MB> [m]`, `n` the programmer's interrupt switch, `T <text>`
+type (`\n` Return; the US layout's keys, each once the Mac has taken the
+last).
 
 Checked on the Pi (2026-11-15, headless): the LC (4 MB) and the II (4 MB,
 the 8*24 card) at 100%, 60 frames a second, to the disk icon asking for a
