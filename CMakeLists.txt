@@ -6,7 +6,7 @@
 # The Mac itself is esp32mac2's (../esp32mac2/components/mac2, platform
 # independent), the runtime sdlemu's (../sdlemu), the 68020 and the 68881 (Musashi)
 # esp32emu's (../esp32emu): all four cloned side by side.
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 project(sdlmac2 C)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -37,6 +37,7 @@ sdlemu_add_cores(sdlmac2 musashi diskspace)
 # images (esp32mac2's main/web/macfiles.js, LGPL: its COPYING.LGPL)
 sdlemu_embed(sdlmac2 "${ESP32MAC2_DIR}/main/web/macfiles.js" macfiles_js)
 target_link_libraries(sdlmac2 PRIVATE sdlemu)
-target_compile_options(sdlmac2 PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-unused-result)
+sdlemu_runtime_dlls(sdlmac2)
+sdlemu_warnings(sdlmac2 -Wno-unused-result)
 
 install(TARGETS sdlmac2)
