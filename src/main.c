@@ -12,9 +12,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include "emu/log.h"
 #include "emu/console.h"
 #include "emu/emu.h"
+#include "usernet.h"
 #include "macfiles_js.h"
 #include "mac.h"
 #include "rom_store.h"
@@ -28,6 +33,11 @@ static int s_pram_model = -1;       /* whose parameter RAM s_pram holds */
 static volatile bool s_pram_dirty;
 static const char *s_rom_name;
 static uint8_t *s_card_rom;
+static usernet_t *s_net;
+static const uint8_t s_net_mac[6] = { 0x52, 0x54, 0x00, 0x12, 0x34, 0x57 };
+static int s_lt_fd = -1;
+static struct sockaddr_in s_lt_peer;
+static bool s_lt_opened;
 
 /* ---- Memory: video RAM, the ROM copies and the Mac's RAM (up to 10 MB) ---- */
 
@@ -103,9 +113,137 @@ static void every_second(void)
     }
 }
 
-static void shutdown(void)
+static void net_send(const uint8_t *frame, int len)
+{
+    if (s_net) {
+        usernet_from_guest(s_net, frame, len);
+    }
+}
+
+static void net_log(void *ctx, const char *text)
+{
+    (void)ctx;
+    EMU_LOGW(TAG, "%s", text);
+}
+
+static void net_stop(void)
+{
+    usernet_free(s_net);
+    s_net = NULL;
+}
+
+static void net_start(void)
+{
+    net_stop();
+    usernet_config_t nc = { .loopback_only = true, .log = net_log };
+    const char *spec = getenv("SDLMAC2_FORWARDS");
+    for (const char *p = spec; p && *p && nc.nfwd < USERNET_FORWARDS;) {
+        unsigned h, g;
+        if (sscanf(p, "%u:%u", &h, &g) == 2 && h && h < 65536 && g && g < 65536) {
+            nc.fwd[nc.nfwd].host_port = (uint16_t)h;
+            nc.fwd[nc.nfwd++].guest_port = (uint16_t)g;
+        } else {
+            break;
+        }
+        p = strchr(p, ',');
+        p = p ? p + 1 : NULL;
+    }
+    s_net = usernet_new(&nc);
+}
+
+static void lt_open(void)
+{
+    if (s_lt_opened) {
+        return;
+    }
+    s_lt_opened = true;
+    int port = 2336, peer_port = 2336;
+    const char *env_port = getenv("MAC2_LT_PORT");
+    if (env_port && atoi(env_port) > 0) {
+        port = atoi(env_port);
+    }
+    char peer_host[64] = "127.0.0.1";
+    const char *env_peer = getenv("MAC2_LT_PEER");
+    if (env_peer && *env_peer) {
+        const char *colon = strchr(env_peer, ':');
+        if (colon) {
+            size_t len = (size_t)(colon - env_peer);
+            if (len < sizeof(peer_host)) {
+                memcpy(peer_host, env_peer, len);
+                peer_host[len] = '\0';
+            }
+            if (atoi(colon + 1) > 0) {
+                peer_port = atoi(colon + 1);
+            }
+        } else {
+            snprintf(peer_host, sizeof(peer_host), "%s", env_peer);
+        }
+    }
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) {
+        return;
+    }
+    int reuse = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    int fl = fcntl(fd, F_GETFL, 0);
+    if (fl >= 0) {
+        fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+    }
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons((uint16_t)port);
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        close(fd);
+        return;
+    }
+    memset(&s_lt_peer, 0, sizeof(s_lt_peer));
+    s_lt_peer.sin_family = AF_INET;
+    s_lt_peer.sin_port = htons((uint16_t)peer_port);
+    inet_pton(AF_INET, peer_host, &s_lt_peer.sin_addr);
+    s_lt_fd = fd;
+}
+
+static void lt_tx(const uint8_t *frame, int len)
+{
+    if (s_lt_fd >= 0 && frame && len >= 3) {
+        (void)sendto(s_lt_fd, frame, (size_t)len, 0, (const struct sockaddr *)&s_lt_peer, sizeof(s_lt_peer));
+    }
+}
+
+static void run_frame(void)
+{
+    lt_open();
+    if (s_lt_fd >= 0) {
+        uint8_t buf[608];
+        ssize_t n = recvfrom(s_lt_fd, buf, sizeof(buf), 0, NULL, NULL);
+        if (n >= 3) {
+            mac_localtalk_receive(buf, (int)n);
+        }
+    }
+    if (s_net) {
+        struct timespec t;
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        usernet_poll(s_net, (uint32_t)((uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u));
+        const uint8_t *f;
+        int n;
+        while ((n = usernet_peek(s_net, &f)) > 0 && mac_net_receive(f, n)) {
+            usernet_pop(s_net);
+        }
+    }
+    mac_run_frame();
+}
+
+static void on_shutdown(void)
 {
     every_second();
+    net_stop();
+    if (s_lt_fd >= 0) {
+        close(s_lt_fd);
+        s_lt_fd = -1;
+    }
+    s_lt_opened = false;
 }
 
 static void disk_ejected(int drive)
@@ -157,6 +295,15 @@ static bool start(void)
     s_cfg.pram = s_pram;
     s_cfg.pram_changed = pram_changed;
     s_cfg.disk_ejected = disk_ejected;
+    s_cfg.localtalk_tx = lt_tx;
+    if (ii) {
+        net_start();
+        s_cfg.net_send = s_net ? net_send : NULL;
+        memcpy(s_cfg.net_mac, s_net_mac, 6);
+    } else {
+        net_stop();
+        s_cfg.net_send = NULL;
+    }
     if (!mac_init(&s_cfg)) {
         emu_set_message("The ROM could not be prepared: see the log.");
         return false;
@@ -615,7 +762,16 @@ static void status_rows(emu_json_t *j)
     emu_json_row(j, "Clock", text);
 
     emu_json_row(j, "Disks", "Drives 1-3 (our .Sony driver): raw, Disk Copy 4.2, partitioned, .dmg (uncompressed, "
-                 "locked) and CD images; no SCSI or serial devices");
+                 "locked) and CD images");
+    if (ii && mac_net_fitted() && s_net) {
+        uint32_t sent = 0, recvd = 0;
+        mac_net_counts(&sent, &recvd);
+        snprintf(text, sizeof(text), "NuBus Ethernet (slot $A, DP8390 on usernet: %u sent, %u received); "
+                 "LocalTalk: SCC B SDLC over UDP 2336", (unsigned)sent, (unsigned)recvd);
+        emu_json_row(j, "Network", text);
+    } else {
+        emu_json_row(j, "Network", "LocalTalk: SCC B SDLC over UDP 2336");
+    }
 }
 
 static void status(emu_json_t *j, int section)
@@ -745,7 +901,7 @@ static const emu_machine_t machine = {
     .reserve_memory = reserve_memory,
     .start = start,
     .reset = mac_reset,
-    .run_frame = mac_run_frame,
+    .run_frame = run_frame,
     .halted = halted,
     .screen_mode = screen_mode,
     .screen_signature = mac_screen_signature,
@@ -768,7 +924,7 @@ static const emu_machine_t machine = {
     .console_command = console_command,
     .typing = mac_typing,
     .every_second = every_second,
-    .shutdown = shutdown,
+    .shutdown = on_shutdown,
 };
 
 int main(int argc, char **argv)
