@@ -446,7 +446,7 @@ static const char *const monitor_names_lc[] = {
     "640 x 480\nup to 256 colours", "512 x 384\nup to 32,768 colours", "",
 };
 static const char *const monitor_names_ii[] = {
-    "640 x 480\nup to 256 colours", "512 x 384\nup to 256 colours", "",
+    "640 x 480\nup to Millions (32-bit)", "512 x 384\nup to Millions (32-bit)", "",
 };
 
 static int model_get(void)
