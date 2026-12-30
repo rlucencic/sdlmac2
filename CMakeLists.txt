@@ -30,8 +30,8 @@ target_include_directories(sdlmac2 PRIVATE
     src
     "${ESP32MAC2_DIR}/components/mac2/include"
     "${ESP32MAC2_DIR}/components/mac2")
-# The 68020 (and the II's 68881), as esp32mac2's CONFIG_M68K_68020
-target_compile_definitions(sdlmac2 PRIVATE M68K_68020)
+# The 68020 (and the II's 68881 + optional 68851 PMMU)
+target_compile_definitions(sdlmac2 PRIVATE M68K_68020 M68K_PMMU)
 sdlemu_add_cores(sdlmac2 musashi diskspace usernet)
 # The web page's converters: StuffIt, Compact Pro, BinHex, MacBinary to HFS
 # images (esp32mac2's main/web/macfiles.js, LGPL: its COPYING.LGPL)

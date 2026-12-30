@@ -13,6 +13,7 @@ void settings_load(void)
     settings.model = MAC_MODEL_LC;
     settings.ram_mb = 4;
     settings.monitor = MAC_MONITOR_13;
+    settings.pmmu = 0;
 
     nvs_handle_t h;
     if (nvs_open(NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
@@ -29,6 +30,9 @@ void settings_load(void)
     if (nvs_get_u8(h, "monitor", &u8) == ESP_OK && u8 <= MAC_MONITOR_12) {
         settings.monitor = u8;
     }
+    if (nvs_get_u8(h, "pmmu", &u8) == ESP_OK && u8 <= 1) {
+        settings.pmmu = u8;
+    }
     nvs_close(h);
 }
 
@@ -42,6 +46,7 @@ void settings_save(void)
     nvs_set_u8(h, "model", settings.model);
     nvs_set_u16(h, "ram_mb", settings.ram_mb);
     nvs_set_u8(h, "monitor", settings.monitor);
+    nvs_set_u8(h, "pmmu", settings.pmmu);
     nvs_commit(h);
     nvs_close(h);
 }

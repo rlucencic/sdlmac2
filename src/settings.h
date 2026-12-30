@@ -9,6 +9,7 @@ typedef struct {
     uint8_t model;          /* mac_model_t */
     uint16_t ram_mb;        /* LC 2, 4, 6, 10; II 2, 4, 8 */
     uint8_t monitor;        /* mac_monitor_t */
+    uint8_t pmmu;           /* II: 0 HMMU, 1 68851 PMMU */
 } settings_t;
 
 extern settings_t settings;

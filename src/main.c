@@ -296,6 +296,7 @@ static bool start(void)
     s_cfg.pram_changed = pram_changed;
     s_cfg.disk_ejected = disk_ejected;
     s_cfg.localtalk_tx = lt_tx;
+    s_cfg.pmmu = ii && settings.pmmu != 0;
     if (ii) {
         net_start();
         s_cfg.net_send = s_net ? net_send : NULL;
@@ -432,9 +433,11 @@ static void hid_mouse(int dx, int dy, uint8_t buttons)
 
 /* ---- Setup screen choices ---- */
 
-enum { CHOICE_MODEL, CHOICE_MEMORY, CHOICE_MONITOR, CHOICES };
+enum { CHOICE_MODEL, CHOICE_MEMORY, CHOICE_MONITOR, CHOICE_MMU, CHOICES };
 
 static const char *const model_names[] = { "Mac LC", "Mac II", "" };
+static const char *const mmu_names_lc[] = { "None", "" };
+static const char *const mmu_names_ii[] = { "HMMU\n24-bit", "68851 PMMU\nVM / MODE32 / A/UX", "" };
 static const char *const monitor_names[] = { "640 x 480", "512 x 384", "" };
 /* The colours each monitor gets: the LC's 512 KB of VRAM holds 16 bits a
  * pixel at 512 x 384, 8 at 640 x 480; the II's card 8 at both
@@ -493,13 +496,27 @@ static void monitor_set(int i)
     }
 }
 
+static int mmu_get(void)
+{
+    return settings.model == MAC_MODEL_II ? settings.pmmu : 0;
+}
+
+static void mmu_set(int i)
+{
+    if (settings.model == MAC_MODEL_II && (i == 0 || i == 1)) {
+        settings.pmmu = (uint8_t)i;
+        settings_save();
+    }
+}
+
 static const emu_choice_t choices[CHOICES] = {
     { "Model", model_names, model_get, model_set, false },
     { "Memory", ram_names_lc, ram_get, ram_set, false },
     { "Monitor", monitor_names, monitor_get, monitor_set, false },
+    { "MMU", mmu_names_lc, mmu_get, mmu_set, false },
 };
 
-/* The Memory and Monitor rows' buttons follow the model */
+/* The Memory, Monitor and MMU rows' buttons follow the model */
 static const char *const *choice_names(int i)
 {
     if (i == CHOICE_MEMORY) {
@@ -507,6 +524,9 @@ static const char *const *choice_names(int i)
     }
     if (i == CHOICE_MONITOR) {
         return settings.model == MAC_MODEL_II ? monitor_names_ii : monitor_names_lc;
+    }
+    if (i == CHOICE_MMU) {
+        return settings.model == MAC_MODEL_II ? mmu_names_ii : mmu_names_lc;
     }
     return NULL;
 }
