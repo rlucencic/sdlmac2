@@ -12,10 +12,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifndef _WIN32
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#endif
 #include "emu/log.h"
 #include "emu/console.h"
 #include "emu/emu.h"
@@ -35,9 +37,11 @@ static const char *s_rom_name;
 static uint8_t *s_card_rom;
 static usernet_t *s_net;
 static const uint8_t s_net_mac[6] = { 0x52, 0x54, 0x00, 0x12, 0x34, 0x57 };
+#ifndef _WIN32
 static int s_lt_fd = -1;
 static struct sockaddr_in s_lt_peer;
 static bool s_lt_opened;
+#endif
 
 /* ---- Memory: video RAM, the ROM copies and the Mac's RAM (up to 10 MB) ---- */
 
@@ -151,6 +155,7 @@ static void net_start(void)
     s_net = usernet_new(&nc);
 }
 
+#ifndef _WIN32
 static void lt_open(void)
 {
     if (s_lt_opened) {
@@ -212,7 +217,7 @@ static void lt_tx(const uint8_t *frame, int len)
     }
 }
 
-static void run_frame(void)
+static void lt_poll(void)
 {
     lt_open();
     if (s_lt_fd >= 0) {
@@ -222,6 +227,25 @@ static void run_frame(void)
             mac_localtalk_receive(buf, (int)n);
         }
     }
+}
+
+static void lt_close(void)
+{
+    if (s_lt_fd >= 0) {
+        close(s_lt_fd);
+        s_lt_fd = -1;
+    }
+    s_lt_opened = false;
+}
+#else
+static void lt_tx(const uint8_t *frame, int len) { (void)frame; (void)len; }
+static void lt_poll(void) {}
+static void lt_close(void) {}
+#endif
+
+static void run_frame(void)
+{
+    lt_poll();
     if (s_net) {
         struct timespec t;
         clock_gettime(CLOCK_MONOTONIC, &t);
@@ -239,11 +263,7 @@ static void on_shutdown(void)
 {
     every_second();
     net_stop();
-    if (s_lt_fd >= 0) {
-        close(s_lt_fd);
-        s_lt_fd = -1;
-    }
-    s_lt_opened = false;
+    lt_close();
 }
 
 static void disk_ejected(int drive)
